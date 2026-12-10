@@ -35,6 +35,38 @@ Todos os dados dos personagens, incluindo as vozes, ficam no banco. O ID do Fish
 O SQL pode ser repetido sem duplicar a carga inicial ou sobrescrever edições.
 A antiga coluna `times.silvio_last_phrase_key` pode permanecer; não é mais usada.
 
+Para adicionar o **Pikachu** ao catálogo, execute
+**[sql/004-personagem-pikachu.sql](sql/004-personagem-pikachu.sql)** após o SQL inicial:
+
+```sh
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/004-personagem-pikachu.sql
+```
+
+O script cadastra a voz `37b4dd16d7354db8a96cf3d960fed6d2`, o estilo,
+12 referências originais (3 bordões, 4 frases e 5 piadas) e o histórico vazio
+para cada equipe existente. Pode ser repetido sem duplicar os registros ou
+apagar edições e histórico. A imagem é opcional e pode ser cadastrada depois.
+Reabra a página para carregar o personagem no seletor.
+
+O Pikachu usa apenas vocalizações como “pika”, “pikapi”, “pikachu” e “chu”,
+sem anunciar nomes, pontos ou horários. O prompt tem essa exceção e o servidor
+valida a fala antes de enviá-la ao Fish Audio. Se a IA retornar outras palavras,
+usa uma referência válida do banco ou uma vocalização padrão.
+Para atualizar um Pikachu já cadastrado com falas em português, execute
+[sql/005-pikachu-vocalizacoes.sql](sql/005-pikachu-vocalizacoes.sql).
+Esse script atualiza o estilo e substitui as referências antigas, preservando
+o personagem, a voz, a imagem e o último tema por equipe. O vínculo com uma
+referência removida fica vazio até a próxima fala. Não são necessárias novas colunas.
+
+Se uma inserção falhar com `duplicate key value` em `personagens_pkey` ou
+`personagem_frases_pkey`, o gerador de IDs pode estar atrasado em relação aos
+registros cadastrados manualmente. Execute
+[sql/ajustar-sequencias-personagens.sql](sql/ajustar-sequencias-personagens.sql)
+e depois repita o cadastro. No DBeaver, use a mesma conexão e execute os arquivos
+completos como scripts. A correção começa com `ROLLBACK`, descartando alterações
+ainda não confirmadas na transação atual, e ajusta os próximos IDs sem alterar
+os registros existentes.
+
 O seletor exibe nome e imagem, com ícone quando a imagem está ausente ou falha.
 “Sem som” é a primeira opção e o padrão. A seleção fica salva neste navegador na
 chave versionada `roulette-character-v1`. Preferências antigas de modo e som são

@@ -4,6 +4,7 @@ import { reserveCharacterPhrase } from '~/db/characters';
 import {
   buildWinnerPhraseMessages,
   parseWinnerVoiceRequest,
+  prepareCharacterSpeech,
   type ChatMessage,
 } from '~/lib/winner-phrases';
 
@@ -250,7 +251,11 @@ export async function POST(
         model: fishTtsModel,
       },
       body: JSON.stringify({
-        text: phrase,
+        text: prepareCharacterSpeech(
+          selection.character,
+          phrase,
+          selection.phrase,
+        ),
         reference_id: selection.character.fish_voice_id,
         format: 'mp3',
       }),

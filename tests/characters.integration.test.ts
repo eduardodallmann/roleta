@@ -435,6 +435,118 @@ test(
           }
         },
       );
+
+      await t.test(
+        'a migração do Pikachu substitui falas em português e preserva o cadastro e os outros personagens',
+        async () => {
+          const pikachuSeed = await readFile(
+            'sql/004-personagem-pikachu.sql',
+            'utf8',
+          );
+          const vocalizationMigration = await readFile(
+            'sql/005-pikachu-vocalizacoes.sql',
+            'utf8',
+          );
+          await pool.query(pikachuSeed);
+          await pool.query(
+            "UPDATE personagens SET imagem = $1, ordem = 100 WHERE slug = 'pikachu'",
+            [png],
+          );
+          await pool.query(`UPDATE personagem_frases f
+            SET texto = 'Texto em português ' || f.id
+            FROM personagens p
+            WHERE p.id = f.personagem_id AND p.slug = 'pikachu'`);
+          const before = await reserveCharacterPhrase(1, 'pikachu');
+          assert.equal(before.status, 'ok');
+          if (before.status !== 'ok') {
+            throw new Error('Reserva do Pikachu falhou');
+          }
+          const otherPhrases =
+            await pool.query(`SELECT f.* FROM personagem_frases f
+            JOIN personagens p ON p.id = f.personagem_id
+            WHERE p.slug <> 'pikachu' ORDER BY f.id`);
+          await pool.query(vocalizationMigration);
+          const readPhrases = () =>
+            pool.query(
+              'SELECT id, tipo, texto, origem, fonte_url FROM personagem_frases WHERE personagem_id = $1 ORDER BY id',
+              [before.character.id],
+            );
+          const phrases = await readPhrases();
+          assert.equal(phrases.rows.length, 12);
+          for (const phrase of phrases.rows) {
+            assert.match(
+              phrase.texto,
+              /^(?:[Pp]ika(?:chu|pi)?|[Pp]i-pika|[Cc]hu+|[\s,.!?-])+$/,
+            );
+            assert.equal(phrase.origem, 'original');
+            assert.equal(phrase.fonte_url, null);
+          }
+          const {
+            rows: [updated],
+          } = await pool.query(
+            "SELECT id, fish_voice_id, imagem, ordem, estilo FROM personagens WHERE slug = 'pikachu'",
+          );
+          assert.equal(updated.id, before.character.id);
+          assert.equal(updated.fish_voice_id, before.character.fish_voice_id);
+          assert.equal(updated.ordem, 100);
+          assert.deepEqual(updated.imagem, png);
+          assert.match(updated.estilo, /Vocalizações exclusivas/);
+          const history = await pool.query(
+            'SELECT ultima_frase_id, ultimo_tema_key FROM personagem_historico WHERE time_id = 1 AND personagem_id = $1',
+            [before.character.id],
+          );
+          assert.deepEqual(history.rows[0], {
+            ultima_frase_id: null,
+            ultimo_tema_key: before.theme.key,
+          });
+          await pool.query(vocalizationMigration);
+          assert.deepEqual((await readPhrases()).rows, phrases.rows);
+          assert.deepEqual(
+            (
+              await pool.query(`SELECT f.* FROM personagem_frases f
+              JOIN personagens p ON p.id = f.personagem_id
+              WHERE p.slug <> 'pikachu' ORDER BY f.id`)
+            ).rows,
+            otherPhrases.rows,
+          );
+
+          let spokenText = '';
+          const fetchMock = t.mock.method(
+            globalThis,
+            'fetch',
+            async (url: string, options: RequestInit) => {
+              if (url.includes('fish.audio')) {
+                const body = JSON.parse(String(options.body));
+                spokenText = body.text;
+                assert.equal(body.reference_id, before.character.fish_voice_id);
+
+                return new Response(new Uint8Array([73, 68, 51]));
+              }
+
+              return Response.json({
+                choices: [{ message: { content: 'Maria ganhou 5 pontos!' } }],
+              });
+            },
+          );
+          try {
+            const response = await POST(
+              new Request('http://localhost/api/winner-voice', {
+                method: 'POST',
+                body: JSON.stringify({
+                  nome: 'Maria',
+                  timeId: 1,
+                  characterSlug: 'pikachu',
+                  pontos: 4,
+                }),
+              }),
+            );
+            assert.equal(response.status, 200);
+            assert.ok(phrases.rows.some(({ texto }) => texto === spokenText));
+          } finally {
+            fetchMock.mock.restore();
+          }
+        },
+      );
     } finally {
       await pool.end();
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);

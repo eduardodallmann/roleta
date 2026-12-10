@@ -9,6 +9,7 @@ import { getPhraseThemes, selectPhraseTheme } from '~/lib/phrase-themes';
 import {
   buildWinnerPhraseMessages,
   parseWinnerVoiceRequest,
+  prepareCharacterSpeech,
 } from '~/lib/winner-phrases';
 import type { Character } from '~/types/character';
 
@@ -77,6 +78,77 @@ const theme = {
   occasion: 'Dia a dia',
   theme: 'Sorte e coincidências',
 };
+
+const pikachu: Character = {
+  ...character,
+  slug: 'pikachu',
+  nome: 'Pikachu',
+  estilo: 'Somente vocalizações',
+  fish_voice_id: '37b4dd16d7354db8a96cf3d960fed6d2',
+};
+
+test('Pikachu recebe regras de vocalização sem a obrigação de anunciar o vencedor', () => {
+  const messages = buildWinnerPhraseMessages(
+    { ...winner, characterSlug: 'pikachu' },
+    pikachu,
+    { id: 1, tipo: 'bordao', texto: 'Pika, pika, pikapi!' },
+    theme,
+  );
+  assert.match(messages[0].content, /exclusivamente vocalizações/);
+  assert.match(messages[0].content, /Não pronuncie nomes de pessoas/);
+  assert.doesNotMatch(messages[0].content, /Anuncie o nome literal/);
+  assert.doesNotMatch(messages[0].content, /fala em português do Brasil/);
+  assert.match(
+    buildWinnerPhraseMessages(winner, character, null, theme)[0].content,
+    /Anuncie o nome literal do vencedor exatamente uma vez/,
+  );
+});
+
+test('a fala enviada ao Fish preserva vocalizações e substitui palavras estranhas ao Pikachu', () => {
+  const reference = {
+    id: 1,
+    tipo: 'bordao' as const,
+    texto: 'Pika, pika, pikapi, pika pika pika pika pika pika pika chu!',
+  };
+  for (const valid of [
+    reference.texto,
+    '[excited] Pikachu, chu-chu-chu, pika pika pika pika pika pika pika pika pika chuuuu!',
+    '[whispering] Pi-pika, pi-pika, pika pika pika pika pika chu! [happy] Pikachu!',
+  ]) {
+    assert.equal(prepareCharacterSpeech(pikachu, valid, reference), valid);
+  }
+  for (const invalid of [
+    '',
+    '!!!',
+    '[excited]',
+    'Pika, Maria ganhou mais um ponto!',
+    'Pika! 5 pontos!',
+    'Pikachu! It is time to celebrate!',
+    '[say Maria] Pika pika!',
+    'Pika {nome}!',
+    'Pika ⚡!',
+    'pika '.repeat(31),
+  ]) {
+    assert.equal(
+      prepareCharacterSpeech(pikachu, invalid, reference),
+      reference.texto,
+    );
+  }
+  const fallback = prepareCharacterSpeech(pikachu, 'Maria ganhou!', null);
+  assert.match(fallback, /Pika/);
+  assert.equal(prepareCharacterSpeech(pikachu, fallback, null), fallback);
+  assert.equal(
+    prepareCharacterSpeech(pikachu, 'Maria ganhou!', {
+      ...reference,
+      texto: '{nome} ganhou um ponto!',
+    }),
+    fallback,
+  );
+  assert.equal(
+    prepareCharacterSpeech(character, 'Maria ganhou um ponto!', reference),
+    'Maria ganhou um ponto!',
+  );
+});
 
 test('o prompt usa o personagem do banco, pontuação antes/depois e horário de São Paulo', () => {
   const messages = buildWinnerPhraseMessages(
